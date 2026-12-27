@@ -1,0 +1,22 @@
+# secrets: never commit
+.env
+.env.*
+!.env.example
+.neon
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.db
+
+# vercel / misc
+.vercel/
+.DS_Store
+.vercel
+.env*
+!.env.example
+
+# private study notes (not for the public repo)
+notes/
