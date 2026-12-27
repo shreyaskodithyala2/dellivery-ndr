@@ -13,5 +13,5 @@ jobs:
     steps:
       - name: Call /api/jobs/tick
         run: |
-          curl -fsS -m 60 -X POST "${{ secrets.APP_URL }}/api/jobs/tick" \
+          curl -fsS -m 280 -X POST "${{ secrets.APP_URL }}/api/jobs/tick" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
