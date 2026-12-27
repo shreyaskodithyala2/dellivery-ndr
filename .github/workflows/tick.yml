@@ -1,0 +1,17 @@
+# Calls the app's job endpoint every 10 minutes: polls the TMS NDR feed, sends due
+# reminders, retries "unknown" writes. (Vercel's free plan only allows a daily cron,
+# so GitHub Actions provides the frequent schedule.)
+# Setup: repo Settings > Secrets > Actions: APP_URL (e.g. https://your-app.vercel.app) and CRON_SECRET.
+name: tick
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call /api/jobs/tick
+        run: |
+          curl -fsS -m 60 -X POST "${{ secrets.APP_URL }}/api/jobs/tick" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"

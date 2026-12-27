@@ -1,0 +1,12 @@
+.venv
+.env
+.neon
+tests
+eval
+docs
+*.db
+__pycache__
+.env.*
+.vercel
+.pytest_cache
+.github
