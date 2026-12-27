@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<!--
+  console.html: the ops console for the NDR desk (M5). Plain HTML + JS, no build step.
+  Left:  metrics bar + live list (refreshes every 5s) with filters.
+  Right: selected conversation: chat transcript, per-shipment timeline, TMS writes,
+         live TMS shipment, and the human-takeover controls (take over / reply / hand back).
+  If OPS_TOKEN is set on the server, the console asks for it once and stores it locally.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dellivery NDR desk</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif; background:#f5f6f8; color:#1d2433; font-size:14px; }
+  header { background:#12263f; color:#fff; padding:10px 18px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  header .grow { flex:1; }
+  header button, .btn { background:#2c7be5; color:#fff; border:none; padding:7px 12px; border-radius:6px; cursor:pointer; font-size:13px; }
+  .btn.secondary { background:#e3e8ef; color:#1d2433; }
+  .btn.warn { background:#e55a2c; }
+  .metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:10px; padding:12px 18px; }
+  .card { background:#fff; border-radius:8px; padding:10px 12px; box-shadow:0 1px 2px #0001; }
+  .card .k { font-size:11px; text-transform:uppercase; color:#6b7689; letter-spacing:.03em; }
+  .card .v { font-size:22px; font-weight:650; margin-top:2px; }
+  main { display:grid; grid-template-columns: minmax(380px, 46%) 1fr; gap:12px; padding:0 18px 18px; height:calc(100vh - 175px); }
+  .panel { background:#fff; border-radius:8px; box-shadow:0 1px 2px #0001; overflow:hidden; display:flex; flex-direction:column; }
+  .filters { display:flex; gap:6px; padding:10px; border-bottom:1px solid #eef0f3; flex-wrap:wrap; }
+  select, input, textarea { padding:6px 8px; border:1px solid #d5dae1; border-radius:6px; font-size:13px; font-family:inherit; }
+  .list { overflow-y:auto; flex:1; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:7px 10px; border-bottom:1px solid #f0f2f5; font-size:13px; white-space:nowrap; }
+  th { position:sticky; top:0; background:#fafbfc; font-size:11px; color:#6b7689; text-transform:uppercase; }
+  tr.row { cursor:pointer; } tr.row:hover { background:#f5f9ff; } tr.sel { background:#e8f1ff; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:600; }
+  .s-awaiting_reply { background:#fff3cd; color:#7a5b00; } .s-awaiting_confirm { background:#ffe7c2; color:#8a4b00; }
+  .s-resolved { background:#d4f5e0; color:#0c6b35; } .s-escalated { background:#fde0dc; color:#a3260f; }
+  .s-opted_out { background:#e7e7e7; color:#444; } .s-closed { background:#e9e3f7; color:#4b2c8a; }
+  .detail { overflow-y:auto; flex:1; padding:14px; }
+  .empty { color:#8a94a6; padding:40px; text-align:center; }
+  .chat { background:#ece5dd; border-radius:8px; padding:10px; display:flex; flex-direction:column; gap:5px; max-height:340px; overflow-y:auto; }
+  .m { max-width:80%; padding:6px 9px; border-radius:7px; white-space:pre-wrap; font-size:13px; }
+  .m.agent { background:#fff; align-self:flex-start; } .m.human { background:#fff4e0; align-self:flex-start; border:1px solid #f3c27a; }
+  .m.customer { background:#dcf8c6; align-self:flex-end; }
+  .m small { display:block; font-size:10px; color:#667781; margin-top:2px; }
+  h3 { font-size:13px; margin:16px 0 6px; color:#40495a; }
+  .tl { font-family: ui-monospace, Menlo, monospace; font-size:12px; border-left:2px solid #d5dae1; padding-left:10px; }
+  .tl div { margin:3px 0; } .tl .ev { font-weight:600; }
+  .kv { display:grid; grid-template-columns: 130px 1fr; gap:3px 10px; font-size:13px; }
+  .kv b { color:#6b7689; font-weight:500; }
+  .controls { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
+  pre { background:#f6f8fa; padding:8px; border-radius:6px; font-size:12px; overflow-x:auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dellivery · NDR Rescue desk</h1>
+  <span class="grow"></span>
+  <select id="demoReason">
+    <option>CUSTOMER_NOT_REACHABLE</option><option>ADDRESS_ISSUE</option><option>FUTURE_DELIVERY_REQUESTED</option>
+    <option>CUSTOMER_REFUSED</option><option>COD_NOT_READY</option>
+  </select>
+  <select id="demoLang"><option value="hinglish">Hinglish</option><option value="en">English</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
+  <button id="demoBtn" title="Creates a fresh NDR in the TMS sandbox and starts a chat for it">+ Demo NDR</button>
+  <button id="jobsBtn" class="btn secondary" title="Poll the NDR feed, send due reminders, retry unknown writes">Run jobs now</button>
+</header>
+
+<section class="metrics" id="metrics"></section>
+
+<main>
+  <div class="panel">
+    <div class="filters">
+      <select id="fStatus"><option value="">All statuses</option><option>awaiting_reply</option><option>awaiting_confirm</option><option>resolved</option><option>escalated</option><option>closed</option><option>opted_out</option></select>
+      <select id="fReason"><option value="">All reasons</option><option>CUSTOMER_NOT_REACHABLE</option><option>ADDRESS_ISSUE</option><option>FUTURE_DELIVERY_REQUESTED</option><option>CUSTOMER_REFUSED</option><option>COD_NOT_READY</option></select>
+      <select id="fLang"><option value="">All languages</option><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
+      <select id="fSource"><option value="">All sources</option><option>intake</option><option>webhook</option><option>demo</option><option>eval</option></select>
+      <input id="fQ" placeholder="Search AWB" size="12">
+    </div>
+    <div class="list"><table><thead><tr><th>AWB</th><th>Brand</th><th>Reason</th><th>Lang</th><th>Status</th><th>Outcome</th><th>Started</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </div>
+  <div class="panel"><div class="detail" id="detail"><div class="empty">Select a conversation</div></div></div>
+</main>
+
+<script>
+let selected = null;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+
+function headers() {
+  const h = {"content-type": "application/json"};
+  const tok = localStorage.getItem("opsToken"); if (tok) h["x-ops-token"] = tok;
+  return h;
+}
+async function api(path, opts = {}) {
+  const r = await fetch(path, {...opts, headers: headers()});
+  if (r.status === 401) { const t = prompt("Ops token"); if (t) { localStorage.setItem("opsToken", t); return api(path, opts); } }
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+async function loadMetrics() {
+  const m = await api("/api/ops/metrics");
+  const cards = [
+    ["Contacted", m.contacted], ["Replied", m.replied], ["Resolved", m.resolved], ["Rescued", m.rescued],
+    ["Rescued %", m.rescued_pct + "%"], ["Median time to resolve", m.median_time_to_resolve_min == null ? "–" : m.median_time_to_resolve_min + " min"],
+    ["Reached ≤30 min", m.contacted_within_30_min_pct == null ? "–" : m.contacted_within_30_min_pct + "%"],
+    ["RTO confirmed", m.rto_confirmed], ["Escalated to ops", m.escalated], ["Opted out", m.opted_out],
+    ["LLM cost", "₹" + m.llm_cost_inr.toFixed(3)], ["₹ / rescued", m.cost_per_rescued_inr == null ? "–" : "₹" + m.cost_per_rescued_inr.toFixed(4)],
+  ];
+  $("metrics").innerHTML = cards.map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join("");
+}
+
+async function loadList() {
+  const p = new URLSearchParams();
+  [["status","fStatus"],["reason","fReason"],["language","fLang"],["source","fSource"],["q","fQ"]].forEach(([k,id]) => { if ($(id).value) p.set(k, $(id).value); });
+  const data = await api("/api/ops/conversations?" + p);
+  $("rows").innerHTML = data.items.map(c => `
+    <tr class="row ${c.id === selected ? "sel" : ""}" data-id="${c.id}">
+      <td>${esc(c.awb)}${c.human_takeover ? " 🧑‍💼" : ""}</td><td>${esc(c.brand)}</td><td>${esc(c.reason_code.replaceAll("_"," ").toLowerCase())}</td>
+      <td>${esc(c.language)}</td><td><span class="pill s-${c.status}">${esc(c.status.replace("_"," "))}</span></td>
+      <td>${esc(c.outcome || "")}</td><td>${new Date(c.created_at).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"})}</td>
+    </tr>`).join("") || `<tr><td colspan="7" class="empty">No conversations yet. Click “+ Demo NDR” or “Run jobs now”.</td></tr>`;
+  document.querySelectorAll("tr.row").forEach(tr => tr.onclick = () => { selected = tr.dataset.id; loadDetail(); loadList(); });
+}
+
+async function loadDetail() {
+  if (!selected) return;
+  const d = await api("/api/ops/conversations/" + selected);
+  const c = d.conversation;
+  $("detail").innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <div><b style="font-size:15px">${esc(c.awb)}</b> · ${esc(c.brand)} · <span class="pill s-${c.status}">${esc(c.status)}</span></div>
+      <a class="btn secondary" href="${c.chat_url}" target="_blank" style="text-decoration:none">Open customer chat ↗</a>
+    </div>
+    <div class="kv" style="margin-top:10px">
+      <b>Customer</b><span>${esc(c.customer)} · ${esc(c.phone)} · ${esc(c.city || "")}</span>
+      <b>Failure</b><span>${esc(c.reason_code)} (attempt ${c.attempt_no}) – “${esc(c.courier_remark)}”</span>
+      <b>Order</b><span>${esc(c.item)} · COD ₹${esc(c.cod_amount)}</span>
+      <b>Outcome</b><span>${esc(c.outcome || "–")} ${c.outcome_detail && Object.keys(c.outcome_detail).length ? "<code>" + esc(JSON.stringify(c.outcome_detail)) + "</code>" : ""}</span>
+      <b>Language</b><span>${esc(c.language)} · reminders sent: ${c.reminders_sent} · LLM ₹${c.llm_cost_inr}</span>
+    </div>
+    <h3>Conversation</h3>
+    <div class="chat" id="chatbox">${d.messages.map(m => `<div class="m ${m.sender}">${esc(m.text)}<small>${m.sender} · ${new Date(m.at).toLocaleTimeString()}</small></div>`).join("")}</div>
+    <div class="controls">
+      ${c.human_takeover
+        ? `<button class="btn secondary" onclick="act('release')">Hand back to bot</button>`
+        : `<button class="btn warn" onclick="act('takeover')">Take over</button>`}
+      <input id="humanText" placeholder="Reply as support team…" style="flex:1;min-width:180px">
+      <button class="btn" onclick="sendHuman()">Send</button>
+    </div>
+    <h3>TMS writes (idempotency ledger)</h3>
+    ${d.tms_writes.length ? `<table><tr><th>Action</th><th>Status</th><th>Attempts</th><th>Idempotency-Key</th></tr>${d.tms_writes.map(w => `<tr><td>${esc(w.action)}</td><td>${esc(w.status)}</td><td>${w.attempts}</td><td><code>${esc(w.idempotency_key)}</code></td></tr>`).join("")}</table>` : '<div style="color:#8a94a6">No writes yet</div>'}
+    <h3>Shipment timeline (every event)</h3>
+    <div class="tl">${d.timeline.map(e => `<div><span style="color:#8a94a6">${new Date(e.at).toLocaleTimeString()}</span> <span class="ev">${esc(e.event)}</span> ${Object.keys(e.detail || {}).length ? esc(JSON.stringify(e.detail)) : ""}</div>`).join("")}</div>
+    <h3>Live TMS shipment <button class="btn secondary" onclick="loadTms()" style="padding:3px 8px">Fetch</button></h3>
+    <pre id="tms">Click fetch to read GET /v1/shipments/${esc(c.awb)}</pre>`;
+  const box = $("chatbox"); box.scrollTop = box.scrollHeight;
+}
+
+async function act(what) { await api(`/api/ops/conversations/${selected}/${what}`, {method: "POST"}); loadDetail(); loadList(); }
+async function sendHuman() {
+  const t = $("humanText").value.trim(); if (!t) return;
+  try { await api(`/api/ops/conversations/${selected}/messages`, {method: "POST", body: JSON.stringify({text: t})}); }
+  catch (e) { alert(e.message); }
+  loadDetail(); loadList();
+}
+async function loadTms() {
+  $("tms").textContent = "Loading…";
+  try { $("tms").textContent = JSON.stringify(await api(`/api/ops/conversations/${selected}/tms`), null, 2); }
+  catch (e) { $("tms").textContent = "TMS error: " + e.message; }
+}
+
+$("demoBtn").onclick = async () => {
+  $("demoBtn").disabled = true;
+  try {
+    const r = await api("/api/ops/demo", {method: "POST", body: JSON.stringify({reason_code: $("demoReason").value, language: $("demoLang").value, customer_name: "Demo Customer"})});
+    selected = r.conversation_id; await refreshAll(); window.open(r.chat_url, "_blank");
+  } catch (e) { alert("Demo failed: " + e.message); }
+  $("demoBtn").disabled = false;
+};
+$("jobsBtn").onclick = async () => {
+  $("jobsBtn").disabled = true;
+  try { const r = await api("/api/ops/run-jobs", {method: "POST"}); console.log(r); await refreshAll(); } catch (e) { alert(e.message); }
+  $("jobsBtn").disabled = false;
+};
+["fStatus","fReason","fLang","fSource"].forEach(id => $(id).onchange = loadList);
+$("fQ").oninput = () => loadList();
+
+async function refreshAll() { await Promise.all([loadMetrics(), loadList()]); if (selected) await loadDetail(); }
+refreshAll();
+setInterval(() => { loadMetrics(); loadList(); if (selected && document.activeElement?.id !== "humanText") loadDetail(); }, 5000);
+</script>
+</body>
+</html>
