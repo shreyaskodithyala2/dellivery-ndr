@@ -1,0 +1,14 @@
+{
+  "_doc": "Per-brand config (G2). tone: friendly|formal (formal drops the first name from greetings). allowed_actions: what the agent may offer. languages: languages the brand has approved; others fall back to English.",
+  "_default": {"tone": "friendly", "allowed_actions": ["reattempt", "address", "prepaid", "rto"], "languages": ["en", "hinglish", "hi", "ta"]},
+  "Wakefit": {"tone": "formal"},
+  "Lenskart Lite": {"tone": "formal", "allowed_actions": ["reattempt", "address", "rto"]},
+  "Mamaearth": {"tone": "friendly"},
+  "The Souled Store": {"tone": "friendly"},
+  "Bombay Shaving Co": {"tone": "formal"},
+  "boAt": {"tone": "friendly"},
+  "Sugar Cosmetics": {"tone": "friendly"},
+  "Snitch": {"tone": "friendly"},
+  "Bewakoof": {"tone": "friendly"},
+  "Plum": {"tone": "friendly"}
+}
